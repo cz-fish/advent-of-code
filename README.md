@@ -29,6 +29,10 @@ newday     # for current day
 newday 11  # create day 11 regardless of current date
 ```
 
+## 2026
+* **02** - robot moves to next color
+* **01** - most common values in a list
+
 ## 2025
 * **12** - packing presents
 * **11** - number of paths in graph
