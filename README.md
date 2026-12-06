@@ -30,6 +30,7 @@ newday 11  # create day 11 regardless of current date
 ```
 
 ## 2026
+* **05** - all possible button presses
 * **04** - fix barcode patterns
 * **03** - count squares in a grid
 * **02** - robot moves to next color
