@@ -1,10 +1,10 @@
-#!/usr/bin/python3.12
+#!/usr/bin/python3.14
 
 from datetime import datetime
 import os
 import sys
 
-_template = r"""#!/usr/bin/python3.12
+_template = r"""#!/usr/bin/python3.14
 
 from pyaoc import Env
 
