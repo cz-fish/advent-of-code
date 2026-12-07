@@ -28,6 +28,7 @@ def parse_lights(input):
 
 
 def print_dot_file(lights):
+    # dot -Tpng -Kneato -O 6.dot
     with open("6.dot", "wt") as f:
         print("graph {", file=f)
         for k,v in lights.items():
