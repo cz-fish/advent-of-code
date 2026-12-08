@@ -409,7 +409,7 @@ def linear_eq(at_pos, from_ref, between):
         #print(len(X), X)
         resolved = {}
         for k, idx in indexes.items():
-            resolved[k] = Pos(x=int(X[2*idx]), y=int(X[2*idx+1]))
+            resolved[k] = Pos(x=int(X[2*idx]+0.0001), y=int(X[2*idx+1]+0.0001))
         return resolved
     except np.linalg.LinAlgError as e:
         print(f"Linalg error: {e}")
@@ -437,6 +437,7 @@ def part2(input):
     return str(resolved['X'])
     # 14911,13324 not right
     # 14911,13323 not right
+    # rounding issue
 
 
 e.run_main(2, part2)
