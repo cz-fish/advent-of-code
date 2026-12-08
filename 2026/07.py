@@ -349,25 +349,94 @@ def apply_identity(at_pos, from_ref, between, same):
     return new_at_pos, new_from_ref, new_between
 
 
+
+def linear_eq(at_pos, from_ref, between):
+    import numpy as np
+    keys = set()
+    for key, _ in at_pos:
+        keys.add(key)
+    for key, ref, _ in from_ref:
+        keys.add(key)
+        keys.add(ref)
+    for mid, a, b in between:
+        keys.add(mid)
+        keys.add(a)
+        keys.add(b)
+    indexes = {k: idx for idx, k in enumerate(keys)}
+    eqs = 2 * (len(at_pos) + len(from_ref) + len(between))
+    vars = len(keys) * 2
+    rights = [0] * eqs
+    lefts = [
+        [0 for _ in range(vars)]
+        for _ in range(eqs)
+    ]
+    print(f"eqs: {eqs}, vars: {vars}")
+    eq = 0
+    for key, pos in at_pos:
+        idx = indexes[key]
+        lefts[eq][2*idx] = 1
+        rights[eq] = pos.x
+        lefts[eq+1][2*idx+1] = 1
+        rights[eq+1] = pos.y
+        eq += 2
+    for key, ref, off in from_ref:
+        idx1 = indexes[key]
+        idx2 = indexes[ref]
+        lefts[eq][2*idx1] = 1
+        lefts[eq][2*idx2] = -1
+        rights[eq] = off.x
+        lefts[eq+1][2*idx1+1] = 1
+        lefts[eq+1][2*idx2+1] = -1
+        rights[eq+1] = off.y
+        eq += 2
+    for mid, a, b in between:
+        idx1 = indexes[mid]
+        idx2 = indexes[a]
+        idx3 = indexes[b]
+        lefts[eq][2*idx1] = -2
+        lefts[eq][2*idx2] = 1
+        lefts[eq][2*idx3] = 1
+        rights[eq] = 0
+        lefts[eq+1][2*idx1+1] = -2
+        lefts[eq+1][2*idx2+1] = 1
+        lefts[eq+1][2*idx3+1] = 1
+        rights[eq+1] = 0
+        eq += 2
+    A = np.array(lefts)
+    B = np.array(rights)
+    try:
+        X = np.linalg.lstsq(A, B)[0]
+        #print(len(X), X)
+        resolved = {}
+        for k, idx in indexes.items():
+            resolved[k] = Pos(x=int(X[2*idx]), y=int(X[2*idx+1]))
+        return resolved
+    except np.linalg.LinAlgError as e:
+        print(f"Linalg error: {e}")
+        assert False    
+
+
 def part2(input):
     at_pos, from_ref, between = parse_input2(input)
 
-    same = find_identities(between)
-    #print(f"KNGGG: {same.get('KNGGG')}, BHTS: {same.get('BHTS')}")
-    print(f"betweens before reduction {len(between)}")
-    at_pos, from_ref, between = apply_identity(at_pos, from_ref, between, same)
-    print(f"betweens after reductions {len(between)}")
+    #same = find_identities(between)
+    #print(f"betweens before reduction {len(between)}")
+    #at_pos, from_ref, between = apply_identity(at_pos, from_ref, between, same)
+    #print(f"betweens after reductions {len(between)}")
 
     #between_chains = build_between_chains(between)
     #print(f"between chains: {len(between_chains)}")
 
-    resolved = resolve_locations(at_pos, from_ref, between)
+    #resolved = resolve_locations(at_pos, from_ref, between)
+
+    resolved = linear_eq(at_pos, from_ref, between)
 
     plot_chart(at_pos, from_ref, between, resolved)
     print(f"SHOVEL pos from part2: {resolved['SHOVEL']}")
-    print(f"{'KNGGG' in resolved}")
 
-    return f"{resolved['X'][0]},{resolved['X'][1]}"
+    return str(resolved['X'])
+    # 14911,13324 not right
+    # 14911,13323 not right
 
 
 e.run_main(2, part2)
