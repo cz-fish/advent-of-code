@@ -4,6 +4,7 @@ from pyaoc import Env
 from enum import Enum
 from collections import deque, defaultdict
 import re
+from dataclasses import dataclass
 
 e = Env(7)
 e.T("""A is at 10606,13707
@@ -84,18 +85,46 @@ e.run_tests(1, part1)
 e.run_main(1, part1)
 
 
-"""
-def normalize_betweens(loc):
-    new_loc = []
-    for key, ref in loc:
-        if 
-    return new_loc
-"""
+@dataclass
+class Pos:
+    x: int
+    y: int
+    def __repr__(self):
+        return f"{self.x},{self.y}"
 
 
-def resolve_locations(loc):
-    resolved = {}
-    q = deque(loc)
+def parse_input2(input):
+    # Split input into the 3 kinds of input lines
+    at_pos = []
+    from_ref = []
+    between = []
+    for ln in input.get_valid_lines():
+        key, right = ln.split(" is ", 1)
+        m = AtLine.match(right)
+        if m is not None:
+            at_pos.append((key, Pos(x=int(m.group(1)), y=int(m.group(2)))))
+            continue
+        m = FromLine.match(right)
+        if m is not None:
+            from_ref.append((key, m.group(3), Pos(x=int(m.group(1)), y=int(m.group(2)))))
+            continue
+        m = BetweenLine.match(right)
+        if m is not None:
+            # normalize "between" by putting the alphabetically first node first
+            first = m.group(1)
+            second = m.group(2)
+            between.append((key, min(first, second), max(first, second)))
+            continue
+        assert False, f"Unknown line: {ln}"
+    return at_pos, from_ref, between
+
+
+def resolve_locations(at_pos, from_ref, between):
+    resolved = {loc: pos for loc, pos in at_pos}
+    q = deque(
+        [(Ref.FROM, x) for x in from_ref]
+        + [(Ref.BETWEEN, x) for x in between]
+    )
     counter = 0
     last = 0
     while q:
@@ -106,76 +135,78 @@ def resolve_locations(loc):
                 # no change in the last 1000 iterations
                 break
             last = len(q)
-        key, ref = q.popleft()
+        type, data = q.popleft()
+        key = None
         pos = None
-        if ref[0] == Ref.AT_POS:
-            # no dependencies
-            pos = (ref[1], ref[2])
-        elif ref[0] == Ref.FROM:
+        if type == Ref.FROM:
             # one dependency
-            dep = ref[3]
-            if dep in resolved:
-                pos = (resolved[dep][0] + ref[1], resolved[dep][1] + ref[2])
-            elif key in resolved:
+            first, second, diff = data
+            if second in resolved:
+                key = first
+                ref = resolved[second]
+                pos = Pos(x=ref.x + diff.x, y=ref.y + diff.y)
+            elif first in resolved:
                 # resolve dependency from key
-                pos = (resolved[key][0] - ref[1], resolved[key][1] - ref[2])
-                key = dep
-            # else - we cannot resolve yet, leave pos None
-        elif ref[0] == Ref.BETWEEN:
-            # two dependencies
-            dep1 = ref[1]
-            dep2 = ref[2]
-            if dep1 in resolved and dep2 in resolved:
-                # both dependencies available, compute position of key
-                dx = resolved[dep1][0] + resolved[dep2][0]
-                dy = resolved[dep1][1] + resolved[dep2][1]
-                #assert dx % 2 == 0, f"Not clear X midpoint: {key}, {ref}, {resolved[dep1]}, {resolved[dep2]}"
-                #assert dy % 2 == 0, f"Not clear Y midpoint: {key}, {ref}, {resolved[dep1]}, {resolved[dep2]}"
-                pos = (dx // 2, dy // 2)
-            elif key in resolved and dep1 in resolved:
-                # resolve dep2, key is the midpoint
-                dx = resolved[key][0] - resolved[dep1][0]
-                dy = resolved[key][1] - resolved[dep1][1]
-                pos = (resolved[key][0] + dx, resolved[key][1] + dy)
-                key = dep2
-            elif key in resolved and dep2 in resolved:
-                # resolve dep1, key is the midpoint
-                dx = resolved[key][0] - resolved[dep2][0]
-                dy = resolved[key][1] - resolved[dep2][1]
-                pos = (resolved[key][0] + dx, resolved[key][1] + dy)
-                key = dep1
-            # else - cannot resolve yet, leave pos None
-        else:
-            assert False, f"Wrong definition: {key}, {ref}"
-
-        if pos is not None:
-            # a position was determined
-            if key in resolved:
-                # we already knew position of this key, let's just check it
-                assert pos == resolved[key], f"Position mismatch for {key}: {pos} vs {resolved[key]}"
+                key = second
+                ref = resolved[first]
+                pos = Pos(x=ref.x - diff.x, y=ref.y - diff.y)
             else:
-                # new resolved key
-                resolved[key] = pos
-            if key == 'X':
-                break
+                # else - we cannot resolve yet, push back
+                q.append((type, data))
+                continue
+        elif type == Ref.BETWEEN:
+            # two dependencies
+            mid, a, b = data
+            if a in resolved and b in resolved:
+                # both dependencies available, compute position of mid
+                key = mid
+                dx = resolved[a].x + resolved[b].x
+                dy = resolved[a].y + resolved[b].y
+                #assert dx % 2 == 0, f"Not clear X midpoint: {data}, {resolved[a]}, {resolved[b]}"
+                #assert dy % 2 == 0, f"Not clear Y midpoint: {data}, {resolved[a]}, {resolved[b]}"
+                pos = Pos(x=dx // 2, y=dy // 2)
+            elif mid in resolved and a in resolved:
+                # resolve b, mid is the midpoint
+                key = b
+                dx = resolved[mid].x - resolved[a].x
+                dy = resolved[mid].y - resolved[a].y
+                pos = Pos(x=resolved[mid].x + dx, y=resolved[mid].y + dy)
+            elif mid in resolved and b in resolved:
+                # resolve a, mid is the midpoint
+                key = a
+                dx = resolved[mid].x - resolved[b].x
+                dy = resolved[mid].y - resolved[b].y
+                pos = Pos(x=resolved[mid].x + dx, y=resolved[mid].y + dy)
+            else:
+                # else - cannot resolve yet, push back
+                q.append((type, data))
+                continue
+
+        assert key is not None
+        assert pos is not None
+
+        if key in resolved:
+            # we already knew position of this key, let's just check it
+            assert pos == resolved[key], f"Position mismatch for {key}: {pos} vs {resolved[key]}"
         else:
-            # not resolved - push to back
-            q.append((key, ref))
+            # new resolved key
+            resolved[key] = pos
+        if key == 'X':
+            break
     return resolved
 
 
-def plot_chart(loc, resolved):
+def plot_chart(at_pos, from_ref, between, resolved):
     # dot -Kneato -Goverlap=false -Gsplines=true -Tpng -O 7.dot
     with open("7.dot", "wt") as f:
         print("graph {", file=f)
-        for k, ref in loc:
-            if ref[0] == Ref.AT_POS:
-                print(f"  {k} [shape=doublecircle];", file=f)
-            elif ref[0] == Ref.FROM:
-                print(f"  {k} -- {ref[3]}", file=f)
-            elif ref[0] == Ref.BETWEEN:
-                print(f"  {k} -- {ref[1]} [style=dotted]", file=f)
-                print(f"  {k} -- {ref[2]} [style=dotted]", file=f)
+        for k, pos in at_pos:
+            print(f"  {k} [shape=doublecircle];", file=f)
+        for k, other, pos in from_ref:
+            print(f"  {k} -- {other}", file=f)
+        for k, a, b in between:
+            print(f"  {k} -- {a} [style=dotted]", file=f)
+            print(f"  {k} -- {b} [style=dotted]", file=f)
         for k in resolved.keys():
             if k not in ['X', 'SHOVEL']:
                 print(f"  {k} [style=filled, fillcolor=green];", file=f)
@@ -184,133 +215,168 @@ def plot_chart(loc, resolved):
         print("}", file=f)
 
 
-def merge_chain(chain, appendage):
-    if chain[1] == appendage[0] and chain[0] == appendage[1]:
-        return [appendage[2]] + chain
-    elif chain[1] == appendage[2] and chain[0] == appendage[1]:
-        return [appendage[0]] + chain
-    elif chain[-2] == appendage[2] and chain[-1] == appendage[1]:
-        return chain + [appendage[0]]
-    elif chain[-2] == appendage[0] and chain[-1] == appendage[1]:
-        return chain + [appendage[2]]
-    assert False, f"chains don't link: {chain}, {appendage}"
+def merge_chain(a, b):
+    a1, a0, a2 = a
+    b1, b0, b2 = b
+    if a1 == b0 and a2 == b1:
+        #       a0  a1  a2
+        #           b0  b1  b2
+        return [a0, a1, a2, b2]
+    elif a1 == b2 and a2 == b1:
+        #       a0  a1  a2
+        #           b2  b1  b0
+        return [a0, a1, a2, b0]
+    elif a0 == b1 and a1 == b2:
+        #           a0  a1  a2
+        #       b0  b1  b2
+        return [b0, a0, a1, a2]
+    elif a0 == b1 and a1 == b0:
+        #           a0  a1  a2
+        #       b2  b1  b0
+        return [b2, a0, a1, a2]
+    assert False, f"chains don't link: {a}, {b}"
     
 
-def build_between_chains(loc):
-    no_between = []
-    raw_betweens = []
+def build_between_chains(between):
     links = defaultdict(list)
     
-    for key, ref in loc:
-        if ref[0] == Ref.BETWEEN:
-            index = len(raw_betweens)
-            raw_betweens.append([min(ref[1], ref[2]), key, max(ref[1], ref[2])])
-            link = (min(ref[1], key), max(ref[1], key))
-            links[link].append(index)
-            link = (min(ref[2], key), max(ref[2], key))
-            links[link].append(index)
+    # A - B - C becomes two links A - B and B - C
+    for index, bet in enumerate(between):
+        mid, a, b = bet
+        link = (min(a, mid), max(a, mid))
+        links[link].append(index)
+        link = (min(b, mid), max(b, mid))
+        links[link].append(index)
+
+    #print(f"end links: {len([k for k, v in links.items() if len(v) == 1])}")
+    #print(f"middle links: {len([k for k, v in links.items() if len(v) == 2])}")
+
+    ends = set()
+    neighbors = []
+    single_betweens = set(range(len(between)))
+    for link, indexes in sorted(links.items()):
+        #print(link, indexes)
+        if len(indexes) == 1:
+            ends.add(indexes[0])
+        elif len(indexes) == 2:
+            neighbors.append(indexes)
+            single_betweens.remove(indexes[0])
+            single_betweens.remove(indexes[1])
         else:
-            no_between.append((key, ref))
-    part_counter = defaultdict(int)
-    for k, v in links.items():
-        if len(v) == 1:
-            continue
-        assert len(v) == 2, f"Multi-link: {k}: {v}"
-        part_counter[v[0]] += 1
-        part_counter[v[1]] += 1
-    ends = set([idx for idx, c in part_counter.items() if c == 1])
-    print(f"ends: {ends}")
+            assert False, f"Multi-Link {link}: {indexes}"
+    #print(f"chain ends: {len(ends)} {sorted(ends)}")
+
+    # Every between seems to be an end; that means
+    # that no link is longer than two betweens joined together (4 points in row)
+    assert len(ends) == len(between)
+
+    print(f"betweens: {len(between)}, singles: {len(single_betweens)}, neighbors: {len(neighbors)}")
+    # single_betweens are not joined with anything
     between_chains = []
-    while ends:
-        start = ends.pop()
-        prev = None
-        cur = start
-        chain = raw_betweens[start]
-        while True:
-            link1 = (min(chain[0], chain[1]), max(chain[0], chain[1]))
-            link2 = (min(chain[-1], chain[-2]), max(chain[-1], chain[-2]))
-            conn = [l for l in links[link1] + links[link2] if l not in [cur, prev]]
-            assert len(conn) < 2
-            if not conn:
-                # end of chain
-                ends.remove(cur)
-                break
-            prev = cur
-            cur = conn[0]
-            chain = merge_chain(chain, raw_betweens[cur])
-        # complete chain
-        between_chains.append(chain)
-    print(f"between chains: {between_chains}")
-    return between_chains, no_between
+    for idx in single_betweens:
+        mid, a, b = between[idx]
+        between_chains.append([a, mid, b])
+
+    # neighbors are pairs that need joining
+    for a, b in neighbors:
+        between_chains.append(merge_chain(between[a], between[b]))
+
+    return between_chains
 
 
-def find_identities(loc):
+def find_identities(betweens):
     middles = defaultdict(list)
-    same = {}
+    ends = {}
+    same = defaultdict(set)
+
     def are_same(first, second):
         nonlocal same
-        a = min(first, second)
-        b = max(first, second)
-        if b in same:
-            b = same[b]
-        same[b] = a
-    for middle, ref in loc:
-        if ref[0] != Ref.BETWEEN:
-            continue
-        for prev in middles[middle]:
-            if ref[1] == prev[0]:
-                are_same(ref[2], prev[1])
-            elif ref[1] == prev[1]:
-                are_same(ref[2], prev[0])
-            elif ref[2] == prev[0]:
-                are_same(ref[1], prev[1])
-            elif ref[2] == prev[1]:
-                are_same(ref[1], prev[0])
-        middles[middle].append((ref[1], ref[2]))
-    for k, v in sorted(same.items(), key=lambda x: x[1]):
-        print(f"{k}\t{v}")
+        if first in same and second in same:
+            # merge first mapping and second mapping
+            change_from = same[first]
+            change_to = same[second]
+            for k, v in same.items():
+                if v == change_from:
+                    same[k] = change_to
+        elif first in same:
+            same[second] = same[first]
+        elif second in same:
+            same[first] = same[second]
+        else:
+            same[first] = second
+
+    for middle, first, second in betweens:
+        for x, y in middles[middle]:
+            if first == x:
+                are_same(second, y)
+            elif first == y:
+                are_same(second, x)
+            elif second == y:
+                are_same(first, x)
+            elif second == x:
+                are_same(first, y)
+        middles[middle].append((first, second))
+        if (first, second) in ends:
+            are_same(middle, ends[(first, second)])
+        else:
+            ends[(first, second)] = middle
+
     return same
 
 
-def apply_identity(loc, same):
-    new_loc = []
+def apply_identity(at_pos, from_ref, between, same):
+    new_at_pos = []
+    for k, pos in at_pos:
+        new_at_pos.append((same.get(k, k), pos))
+
+    new_from_ref = []
+    for k, r, pos in from_ref:
+        new_from_ref.append((same.get(k, k), same.get(r, r), pos))
+
+    new_between = []
     betweens = set()
-    for key, ref in loc:
-        key = same.get(key, key)
-        if ref[0] == Ref.AT_POS:
-            new_loc.append((key, ref))
-        elif ref[0] == Ref.FROM:
-            anchor = same.get(ref[3], ref[3])
-            new_loc.append((key, (ref[0], ref[1], ref[2], anchor)))
-        elif ref[0] == Ref.BETWEEN:
-            p1 = same.get(ref[1], ref[1])
-            p2 = same.get(ref[2], ref[2])
-            first = min(p1, p2)
-            second = max(p1, p2)
-            if (key, first, second) not in betweens:
-                betweens.add((key, first, second))
-                new_loc.append((key, (ref[0], first, second)))
-            else:
-                print(f"Drop duplicate {key}, {ref}")
-            # else duplicate BETWEEN clue
-    return new_loc
+    for middle, first, second in between:
+        middle = same.get(middle, middle)
+        a = same.get(first, first)
+        b = same.get(second, second)
+        first = min(a, b)
+        second = max(a, b)
+        bet = (middle, first, second)
+        if bet not in betweens:
+            betweens.add(bet)
+            new_between.append(bet)
+
+    return new_at_pos, new_from_ref, new_between
 
 
 def part2(input):
-    loc = parse_input(input)
-    #loc = normalize_betweens(loc)
-    same = find_identities(loc)
-    print(f"Before identity reduction: loc: {len(loc)}, same: {len(same)}")
-    loc = apply_identity(loc, same)
-    print(f"After identity reduction: loc: {len(loc)}")
-    between_chains, loc_no_between = build_between_chains(loc)
-    print(f"between chains: {len(between_chains)}")
-    print(f"loc_no_between: {len(loc_no_between)}")
-    resolved = resolve_locations(loc)
-    plot_chart(loc, resolved)
+    at_pos, from_ref, between = parse_input2(input)
+
+    same = find_identities(between)
+    #print(f"KNGGG: {same.get('KNGGG')}, BHTS: {same.get('BHTS')}")
+    print(f"betweens before reduction {len(between)}")
+    at_pos, from_ref, between = apply_identity(at_pos, from_ref, between, same)
+    print(f"betweens after reductions {len(between)}")
+
+    #between_chains = build_between_chains(between)
+    #print(f"between chains: {len(between_chains)}")
+
+    resolved = resolve_locations(at_pos, from_ref, between)
+
+    plot_chart(at_pos, from_ref, between, resolved)
     print(f"SHOVEL pos from part2: {resolved['SHOVEL']}")
-    return resolved['X']
+    print(f"{'KNGGG' in resolved}")
+
+    return f"{resolved['X'][0]},{resolved['X'][1]}"
 
 
-# e.run_tests(2, part2)
 e.run_main(2, part2)
+
+
+def test_find_identities():
+    b = [
+        ("A", "B", "C"),
+        ("A", "C", "D"),
+    ]
+    same = find_identities(b)
+    assert same.get("B") == "D"
