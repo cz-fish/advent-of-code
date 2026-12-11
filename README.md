@@ -30,6 +30,7 @@ newday 11  # create day 11 regardless of current date
 ```
 
 ## 2026
+* **10** - move robots in a grid
 * **09** - repair circuit board
 * **08** - string password generator
 * **07** - resolve positions, linear equations
